@@ -1,4 +1,4 @@
-/* BTC Value Monitor v11 */
+/* BTC Value Monitor v12 */
 (function () {
   "use strict";
   // ---------- helpers ----------
@@ -232,6 +232,7 @@
   TIPS["val-rc"] = "<span class='tt-h'>How the value score is made</span>16 signals. Each gets a mark from 0 to 100 for how close it is to its reading at past cycle lows. Weight × mark ÷ 100 = points. The points add up to the score.<span class='tt-m'>The bar has one coloured piece per signal, sized by its points: hover a piece. The hatched part is the points still missing. Open the full sum for each signal's reading (its ? button).</span>";
   TIPS["bi-rc"] = "<span class='tt-h'>How the Bottom in score is made</span>Six recovery signs that showed up after past cycle lows. Each earns points up to its maximum (weights 25, 20, 15, 10, 10 and 5, scaled to 100). The points add up to the raw score. The deep-value check then sets how much of it counts.<span class='tt-m'>Each row's ? button gives the reading now and the price that would raise it.</span>";
   TIPS.flows = "<span class='tt-h'>Money flows</span>ETF net flow, Coinbase premium, stablecoin supply and USDT dominance. Shown, not scored: there is no data before 2024, so they cannot be backtested.";
+  TIPS.wf = "<span class='tt-h'>Value waterfall</span>Like an RF waterfall. Each panel is one cycle, oldest on the left. Columns are the 16 signals, heaviest weight on the left, and a column's width is its weight (its record at past lows). The bar over each column shows its type. Rows are weeks from the cycle's top, read downwards. Colour is each signal's 0–100 score: blue reads like past cycle lows, red is not cheap, grey is no data.<span class='tt-m'>The bottom row of each panel is its bottom signature: the average pattern within 4 weeks of the other cycles' lows. Bottom match (right) is how close each week is to it, like a matched filter; 100 = the same. The value strip shows the value score. Now is drawn as bars, past cycles as lines. Set Your expected low to stretch past cycles so their lows land on it: your scenario, kept on this device only. Equal widths gives every signal the same width. Only three past cycles, and they overlap: a guide, not a forecast.</span>";
   TIPS.hcmp = "<span class='tt-h'>Past cycles on this chart</span>Each past bear market drawn on today's dates. It is moved in time so its top (or its low, the halving, or its first close at Value 60) falls on this cycle's. The lines run on after today, so you can see what the score did next in past cycles from the same point. The grey band is the range of the past cycles shown, and the thin line is their median (with two cycles, the average). Circles mark each cycle's low.<span class='tt-m'>Past cycles are weekly readings, from the low before each top to the next top. Hover the chart for every cycle on the same day: its score, the date, its fall from its top and how far it still was from its low. Only three past cycles, and they overlap. A guide, not a forecast.</span>";
   TIPS.sig = "<span class='tt-h'>Signals</span>Each signal scored 0–100, heaviest weight first (Sort changes the order or groups them). Hover a name to see why it matters. The line button next to a name shows that signal across past cycles (for the value score, on the Value score history chart). The last button changes the view for that signal only.";
 
@@ -272,7 +273,10 @@
   S.hlay = (function () { var d = { p: 1, lg: 0, band: 1, bi: 0, ev: 1, hv: 1, cw: 1 }; try { var o = JSON.parse(sget("bbm.hlay") || "null"); if (o) Object.keys(d).forEach(function (k) { if (k in o) d[k] = o[k] ? 1 : 0; }); } catch (e) {} return d; })();
   S.hzoom = null;
   // value history: past cycles on the same chart (on/off, line up by, days shown after today)
-  S.hcmp = (function () { var d = { on: 1, a: "top", ah: 182 }; try { var o = JSON.parse(sget("bbm.hcmp") || "null"); if (o) { if ("on" in o) d.on = o.on ? 1 : 0; if (["top", "low", "halv", "v60"].indexOf(o.a) >= 0) d.a = o.a; if ([0, 91, 182, 365].indexOf(+o.ah) >= 0) d.ah = +o.ah; } } catch (e) {} return d; })();
+  S.hview = sget("bbm.hview") === "wf" ? "wf" : "line";   // Value history: line chart or waterfall
+  S.wfEq = sget("bbm.wfeq") === "1";                       // waterfall: equal column widths
+  S.elow = (function () { var v = +sget("bbm.elow"); return v >= 200 && v <= 1500 ? Math.round(v) : null; })();   // your expected low: days after this cycle's top (this device only)
+  S.hcmp = (function () { var d = { on: 1, a: "top", ah: 182 }; try { var o = JSON.parse(sget("bbm.hcmp") || "null"); if (o) { if ("on" in o) d.on = o.on ? 1 : 0; if (["top", "low", "halv", "v60", "exp"].indexOf(o.a) >= 0) d.a = o.a; if ([0, 91, 182, 365].indexOf(+o.ah) >= 0) d.ah = +o.ah; } } catch (e) {} if (d.a === "exp" && !S.elow) d.a = "top"; return d; })();
   // signals grid: days shown and row order
   S.sigN = [14, 30, 90].indexOf(+sget("bbm.sign")) >= 0 ? +sget("bbm.sign") : 14;
   S.sigSort = ["w", "m", "c", "g"].indexOf(sget("bbm.sigsort")) >= 0 ? sget("bbm.sigsort") : "w";
@@ -877,7 +881,7 @@
   // ---------- value history: past cycles on the same dates ----------
   // Each past cycle is moved in time so its top (or low, halving, or first close at Value 60) falls on this cycle's.
   // Past cycles use the weekly rows, from the low before their top to the day before the next top.
-  var HCMP_A = { top: "top", low: "low", halv: "halving", v60: "first close at Value 60" };
+  var HCMP_A = { top: "top", low: "low", halv: "halving", v60: "first close at Value 60", exp: "top" };
   function firstV60(c) {
     if (!S.hist) return null;
     var ci = CYCLES.indexOf(c), end = ci < CYCLES.length - 1 ? CYCLES[ci + 1].top : "9999", rows = S.hist.rows;
@@ -885,34 +889,38 @@
     return null;
   }
   function hcAnchor(c, a) {
+    if (a === "exp") return c.top;
     if (a === "v60") return firstV60(c);
     if (a === "low") return c.low || cycleLowNow(liveP()).ld || null;
     if (a === "halv") return HALV[CYCLES.indexOf(c)];
     return c.top;
   }
+  // your expected low: stretch a past cycle in time so its top and low land on this cycle's top and your expected low
+  function hcScale(c, a) { if (a !== "exp" || !S.elow || c === NOWC || !c.low) return 1; return S.elow / daysBetween(c.top, c.low); }
   function hcLines() {
     if (!S.hcmp.on || !S.hist) return [];
     var a = S.hcmp.a, an = hcAnchor(NOWC, a); if (!an) return [];
     return CYCLES.filter(function (c) { return c.id !== "now" && (c.id !== "c14" || S.c14); }).map(function (c) {
       var ac = hcAnchor(c, a); if (!ac) return null;
-      var ci = CYCLES.indexOf(c), r0 = ci > 0 ? CYCLES[ci - 1].low : "0000", r1 = CYCLES[ci + 1].top, off = daysBetween(ac, an), pts = [];
-      S.hist.rows.forEach(function (o) { if (o.d < r0 || o.d >= r1 || o.live) return; var v = histVal(o); if (v != null) pts.push({ d: addDays(o.d, off), s: v, p: o.p }); });
-      return { c: c, off: off, an: ac, pts: pts };
+      var ci = CYCLES.indexOf(c), r0 = ci > 0 ? CYCLES[ci - 1].low : "0000", r1 = CYCLES[ci + 1].top, off = daysBetween(ac, an), sc = hcScale(c, a), pts = [];
+      var toNow = function (d) { return addDays(an, Math.round(daysBetween(ac, d) * sc)); }, toPast = function (d) { return addDays(ac, Math.round(daysBetween(an, d) / sc)); };
+      S.hist.rows.forEach(function (o) { if (o.d < r0 || o.d >= r1 || o.live) return; var v = histVal(o); if (v != null) pts.push({ d: toNow(o.d), s: v, p: o.p }); });
+      return { c: c, off: off, an: ac, sc: sc, tol: 22 * Math.max(1, sc), toNow: toNow, toPast: toPast, pts: pts };
     }).filter(function (Ln) { return Ln && Ln.pts.length > 1; });
   }
   function hcIdx(pts, d) { var lo = 0, hi = pts.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (pts[m].d <= d) lo = m; else hi = m; } return [lo, hi]; }
   // a line's value on a date: straight between the readings either side when they are at most 3 weeks apart
-  function hcAt(pts, d) {
+  function hcAt(pts, d, tolD) {
     if (!pts.length || d < pts[0].d || d > pts[pts.length - 1].d) return null;
     var ix = hcIdx(pts, d), A = pts[ix[0]], B = pts[ix[1]];
     if (A.d === d) return A.s; if (B.d === d) return B.s;
-    var ta = dnum(A.d), tb = dnum(B.d); if (tb - ta > 22 * 864e5) return null;
+    var ta = dnum(A.d), tb = dnum(B.d); if (tb - ta > (tolD || 22) * 864e5) return null;
     return A.s + (B.s - A.s) * (dnum(d) - ta) / (tb - ta);
   }
-  function hcNear(pts, d) {
+  function hcNear(pts, d, tolD) {
     if (!pts.length) return null;
     var ix = hcIdx(pts, d), A = pts[ix[0]], B = pts[ix[1]], q = Math.abs(daysBetween(A.d, d)) <= Math.abs(daysBetween(B.d, d)) ? A : B;
-    return Math.abs(daysBetween(q.d, d)) <= 8 ? q : null;
+    return Math.abs(daysBetween(q.d, d)) <= (tolD || 8) ? q : null;
   }
   function hcMed(vs) { vs = vs.slice().sort(function (a, b) { return a - b; }); var n = vs.length; return n % 2 ? vs[(n - 1) / 2] : (vs[n / 2 - 1] + vs[n / 2]) / 2; }
   function syncHc() {
@@ -920,11 +928,21 @@
     b.setAttribute("aria-pressed", on ? "true" : "false");
     Array.prototype.forEach.call(document.querySelectorAll("#hc-a button"), function (x) { x.setAttribute("aria-pressed", x.getAttribute("data-a") === S.hcmp.a ? "true" : "false"); });
     Array.prototype.forEach.call(document.querySelectorAll("#hc-ah button"), function (x) { x.setAttribute("aria-pressed", +x.getAttribute("data-ah") === S.hcmp.ah ? "true" : "false"); });
-    $("hc-2014").checked = S.c14; $("hc-more").hidden = !on;
+    var wf = S.hview === "wf";
+    Array.prototype.forEach.call(document.querySelectorAll("#hv button"), function (x) { x.setAttribute("aria-pressed", (x.getAttribute("data-v") === "wf") === wf ? "true" : "false"); });
+    $("hc-lw").hidden = wf; var eq = $("wf-eq"); if (eq) { eq.hidden = !wf; eq.setAttribute("aria-pressed", S.wfEq ? "true" : "false"); }
+    $("hc-2014").checked = S.c14; $("hc-more").hidden = !on && !wf;
+    var be = document.querySelector('#hc-a button[data-a="exp"]'); if (be) { be.disabled = !S.elow; be.title = S.elow ? "Stretch past cycles so their lows land on your expected low (day " + S.elow + ")" : "Set your expected low first"; }
+    var ei = $("hc-exp"); if (ei && document.activeElement !== ei) ei.value = S.elow || ""; var ed = $("hc-exp-d"); if (ed) ed.textContent = S.elow ? fdy(addDays(NOWC.top, S.elow)) : "";
     var c2 = $("cyc-2014"); if (c2) c2.checked = S.c14;
   }
   function renderHistory() {
     if (!S.latest) return;
+    var isWf = S.hview === "wf";
+    ["hist", "hlbox", "hlay", "ranges", "hc-note"].forEach(function (id) { var el = $(id); if (el) el.hidden = isWf; });
+    if ($("wf")) $("wf").hidden = !isWf; if ($("wf-key")) $("wf-key").hidden = !isWf;
+    if (isWf) { hideHistTip(); renderWaterfall(); return; }
+    if (typeof wfHide === "function") wfHide();
     var box = $("hist"), W = Math.max(300, box.clientWidth || 800), H = W >= 900 ? 340 : W >= 600 ? 290 : 240, L = S.hlay;
     var ml = 34, mr = 60, mt = 12, mb = 26, iw = W - ml - mr, ih = H - mt - mb;
     var all = series(); if (!all.length) return;
@@ -970,6 +988,7 @@
       var x0 = X(a), x1 = Math.max(x0 + 2, X(b));
       g += '<rect class="h-cw" x="' + x0.toFixed(1) + '" y="' + (mt + ih - 6) + '" width="' + (x1 - x0).toFixed(1) + '" height="6" rx="1.5" fill="var(--b3)"/><rect x="' + x0.toFixed(1) + '" y="' + mt + '" width="' + (x1 - x0).toFixed(1) + '" height="' + (ih - 6) + '" fill="var(--b3)" opacity=".06"/>';
     });
+    if (S.elow) { var eld = addDays(NOWC.top, S.elow); if (inR(eld)) { g += '<line x1="' + X(eld).toFixed(1) + '" x2="' + X(eld).toFixed(1) + '" y1="' + mt + '" y2="' + (mt + ih) + '" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="8 4"/>'; mlab.push({ x: X(eld), t: "Your low? d" + S.elow, c: "var(--ink)" }); } }
     if (L.hv) HALV.forEach(function (h) { if (inR(h)) { g += '<line x1="' + X(h).toFixed(1) + '" x2="' + X(h).toFixed(1) + '" y1="' + mt + '" y2="' + (mt + ih) + '" stroke="var(--muted)" stroke-dasharray="1 3" opacity=".8"/>'; mlab.push({ x: X(h), t: "Halving ’" + h.slice(2, 4) }); } });
     if (L.ev) CYCLES.forEach(function (c) {
       [["Top", c.top], ["Low", c.low]].forEach(function (z) { if (z[1] && inR(z[1])) { g += '<line x1="' + X(z[1]).toFixed(1) + '" x2="' + X(z[1]).toFixed(1) + '" y1="' + mt + '" y2="' + (mt + ih) + '" stroke="var(--' + (z[0] === "Top" ? "down" : "up") + ')" stroke-dasharray="4 3" opacity=".55"/>'; mlab.push({ x: X(z[1]), t: z[0] + " ’" + z[1].slice(2, 4), c: z[0] === "Top" ? "var(--down)" : "var(--up)" }); } });
@@ -997,7 +1016,7 @@
     if (C.length) {
       var gstep = Math.max(1, Math.round(spanD / 160)), segs = [], cur = null;
       for (var gd = start; gd <= endX; gd = addDays(gd, gstep)) {
-        var gv = C.map(function (Ln) { return hcAt(Ln.pts, gd); }).filter(function (v) { return v != null; });
+        var gv = C.map(function (Ln) { return hcAt(Ln.pts, gd, Ln.tol); }).filter(function (v) { return v != null; });
         if (gv.length < 2) { cur = null; continue; }
         if (!cur) { cur = []; segs.push(cur); }
         cur.push({ d: gd, lo: Math.min.apply(null, gv), hi: Math.max.apply(null, gv), m: hcMed(gv) });
@@ -1014,8 +1033,8 @@
         g += '<polyline fill="none" stroke="' + col + '" stroke-width="' + (c.id === "c14" ? 1.75 : 2.1) + '"' + (CYC_DASH[c.id] ? ' stroke-dasharray="' + CYC_DASH[c.id] + '"' : "") + ' stroke-linejoin="round" stroke-linecap="round" points="' + vis.map(function (q) { return PT(q.d, q.s); }).join(" ") + '"/>';
         // its own top and low, where they fall on this chart
         [["low", c.low], ["top", c.top]].forEach(function (z) {
-          var sd = addDays(z[1], Ln.off); if (sd < start || sd > endX) return;
-          var v = hcAt(Ln.pts, sd); if (v == null) return;
+          var sd = Ln.toNow(z[1]); if (sd < start || sd > endX) return;
+          var v = hcAt(Ln.pts, sd, Ln.tol); if (v == null) return;
           var ex = X(sd), ey = Y(v);
           if (z[0] === "low") { cmk += '<circle cx="' + ex.toFixed(1) + '" cy="' + ey.toFixed(1) + '" r="4.5" fill="var(--surf)" stroke="' + col + '" stroke-width="2.25"/>'; clab.push({ x: ex, y: ey - 9, t: c.short + " low", col: col, anc: "middle" }); }
           else cmk += '<path d="M' + ex.toFixed(1) + "," + (ey - 5.5).toFixed(1) + 'l5,8.5h-10z" fill="var(--surf)" stroke="' + col + '" stroke-width="1.75" stroke-linejoin="round"/>';
@@ -1076,6 +1095,7 @@
       if (!S.hcmp.on) hn.textContent = "";
       else if (!S.hist) hn.textContent = "Loading the past cycles…";
       else if (!C.length) hn.textContent = a0 === "v60" ? "Past cycles: no close at Value 60 yet in this bear market to line them up by." : "Past cycles: nothing to line up by yet.";
+      else if (a0 === "exp") hn.textContent = "Past cycles are stretched so their top and low land on this cycle's top and your expected low, day " + S.elow + " (" + fdy(addDays(NOWC.top, S.elow)) + "): " + C.map(function (Ln) { return Ln.c.name + " ×" + Ln.sc.toFixed(2); }).join(", ") + ". Your scenario, saved on this device only: not a forecast. Past cycles are weekly readings, " + lvN + " levels.";
       else hn.textContent = "Each past cycle is moved in time so its " + HCMP_A[a0] + " falls on this cycle's (" + fdy(an) + (a0 === "low" ? ", the low so far" : "") + "): " +
         C.map(function (Ln) { return Ln.c.name + " " + (Ln.off >= 0 ? "+" : "−") + Math.abs(Ln.off).toLocaleString("en-US") + " days"; }).join(", ") + ". Past cycles are weekly readings, " + lvN + " levels. Only three past cycles, and they overlap: a guide, not a forecast.";
     }
@@ -1104,11 +1124,11 @@
       var dA = daysBetween(G.an, day), dots = xcd ? xcd.querySelectorAll("circle") : [], vals = [];
       h += '<span class="muted hc-h">Past cycles · ' + (dA === 0 ? "day of the " : Math.abs(dA) + " days " + (dA > 0 ? "after" : "before") + " the ") + HCMP_A[S.hcmp.a] + "</span>";
       G.C.forEach(function (Ln, i) {
-        var v = hcAt(Ln.pts, day), dot = dots[i], c = Ln.c, od = addDays(day, -Ln.off);
+        var v = hcAt(Ln.pts, day, Ln.tol), dot = dots[i], c = Ln.c, od = Ln.toPast(day);
         if (v == null) { if (dot) dot.style.display = "none"; return; }
         vals.push(v);
         if (dot) { dot.setAttribute("cx", px.toFixed(1)); dot.setAttribute("cy", G.Y(v).toFixed(1)); dot.style.display = ""; }
-        var q = hcNear(Ln.pts, day), ex = "";
+        var q = hcNear(Ln.pts, day, 8 * Math.max(1, Ln.sc)), ex = "";
         if (q && q.p) ex = od < c.top ? "before its top" : "−" + Math.abs((q.p / c.topP - 1) * 100).toFixed(0) + "% from its top · " +
           (od < c.low ? "low " + Math.max(1, Math.round(daysBetween(od, c.low) / 7)) + " wk later, " + Math.abs((c.lowP / q.p - 1) * 100).toFixed(0) + "% lower" : Math.round(daysBetween(c.low, od) / 7) + " wk after its low");
         h += '<span><i class="cyc-k" style="background:' + CYC_COL[c.id] + '"></i>' + esc(c.name) + ' <b class="mono">' + Math.round(v) + "</b> · " + bandName(v) + "</span>" +
@@ -2464,9 +2484,235 @@
   (function () {
     function save() { sset("bbm.hcmp", JSON.stringify(S.hcmp)); syncHc(); renderHistory(); }
     $("hc-on").addEventListener("click", function () { S.hcmp.on = S.hcmp.on ? 0 : 1; S.hzoom = null; save(); });
-    $("hc-a").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.hcmp.a = b.getAttribute("data-a"); S.hzoom = null; save(); });
+    $("hc-a").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b || b.disabled) return; S.hcmp.a = b.getAttribute("data-a"); S.hzoom = null; save(); });
     $("hc-ah").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.hcmp.ah = +b.getAttribute("data-ah"); S.hzoom = null; save(); });
     $("hc-2014").addEventListener("change", function () { S.c14 = this.checked; sset("bbm.c14", S.c14 ? "1" : "0"); syncHc(); renderHistory(); if (S.tab === "cyc") renderCyc(); });
+    syncHc();
+  })();
+  // ---------- value waterfall: every cycle's 16 signals, week by week, like an RF waterfall ----------
+  // One panel per cycle, oldest on the left. Columns are the signals, heaviest weight on the left; a column's width is its weight
+  // (or all the same with Equal widths), and a bar over each column shows its type. Rows are weeks from each cycle's top, read
+  // downwards, lined up by the same anchor as the past-cycle lines. Colour is each signal's 0-100 score.
+  // Bottom signature: the average 16-signal pattern within 4 weeks of past lows. Each past cycle is matched against the OTHER
+  // cycles' lows only, so its own low is a fair test. Bottom match = 100 minus the weighted average gap to that signature.
+  // Two strips on the right, on the same rows: the value score and the bottom match (Now as profile bars, past cycles as lines).
+  var WF_GRP = {}; SIG_GRP.forEach(function (gp) { gp.ks.forEach(function (k) { WF_GRP[k] = gp; }); });
+  var WF_GCOL = { cost: "var(--gcost)", stress: "var(--gstress)", trend: "var(--gtrend)" };
+  function wfNear(rows, d, tol) {
+    var lo = 0, hi = rows.length - 1; if (hi < 0) return null;
+    while (hi - lo > 1) { var m = (lo + hi) >> 1; if (rows[m].d <= d) lo = m; else hi = m; }
+    var a = rows[lo], b = rows[hi], q = Math.abs(daysBetween(a.d, d)) <= Math.abs(daysBetween(b.d, d)) ? a : b;
+    return Math.abs(daysBetween(q.d, d)) <= tol ? q : null;
+  }
+  function wfParts(o) { if (!o.hp) o.hp = {}; if (!o.hp[S.lv]) o.hp[S.lv] = histParts(o); return o.hp[S.lv]; }
+  function wfMean(p) { var n = 0, t = 0; IND.forEach(function (d) { if (p[d.k] != null) { n++; t += p[d.k]; } }); return n ? t / n : null; }
+  // the average pattern within 4 weeks of each listed cycle's low; each cycle counts the same
+  function wfSig(list) {
+    var acc = {}, n = {};
+    list.forEach(function (c) {
+      var cs = {}, cn = {}, a = addDays(c.low, -28), b = addDays(c.low, 28);
+      S.hist.rows.forEach(function (o) { if (o.live || o.d < a || o.d > b) return; var p = wfParts(o).p; IND.forEach(function (d) { if (p[d.k] != null) { cs[d.k] = (cs[d.k] || 0) + p[d.k]; cn[d.k] = (cn[d.k] || 0) + 1; } }); });
+      IND.forEach(function (d) { if (cn[d.k]) { acc[d.k] = (acc[d.k] || 0) + cs[d.k] / cn[d.k]; n[d.k] = (n[d.k] || 0) + 1; } });
+    });
+    var sig = {}; IND.forEach(function (d) { sig[d.k] = n[d.k] ? acc[d.k] / n[d.k] : null; }); return sig;
+  }
+  function wfMatch(p, sig) {
+    var t = 0, w = 0;
+    IND.forEach(function (d) { if (p[d.k] == null || sig[d.k] == null) return; var ww = S.wfEq ? 1 : d.w; t += ww * Math.abs(p[d.k] - sig[d.k]); w += ww; });
+    return w ? 100 - t / w : null;
+  }
+  function wfData() {
+    if (!S.hist) return null;
+    var a = S.hcmp.a, aNow = hcAnchor(NOWC, a); if (!aNow) return null;
+    var today = utcToday(), yToday = daysBetween(aNow, today), cyc = [];
+    var past = CYCLES.filter(function (c) { return c !== NOWC && (c.id !== "c14" || S.c14); });
+    CYCLES.filter(function (c) { return c.id !== "c14" || S.c14; }).forEach(function (c) {
+      var an = c === NOWC ? aNow : hcAnchor(c, a); if (!an) return;
+      var sc = hcScale(c, a), ci = CYCLES.indexOf(c), r1 = ci < CYCLES.length - 1 ? CYCLES[ci + 1].top : "9999";
+      var rows = S.hist.rows.filter(function (o) { return o.d >= c.top && o.d < r1 && !o.live; });
+      if (!rows.length) return;
+      var others = past.filter(function (k) { return k !== c; });
+      cyc.push({ c: c, an: an, sc: sc, rows: rows, y0: Math.round(daysBetween(an, c.top) * sc), y1: c === NOWC ? yToday : Math.round(daysBetween(an, rows[rows.length - 1].d) * sc), sig: others.length ? wfSig(others) : null });
+    });
+    if (!cyc.length) return null;
+    var eY = S.elow ? daysBetween(aNow, addDays(NOWC.top, S.elow)) : null;
+    var yMin = Math.floor(Math.min.apply(null, cyc.map(function (q) { return q.y0; })) / 7) * 7, yMax = Math.max(yToday + S.hcmp.ah, eY != null ? eY + 28 : -1e9), ys = [];
+    for (var y = yMin; y <= yMax; y += 7) ys.push(y);
+    cyc.forEach(function (q) {
+      q.cells = ys.map(function (y) {
+        if (y < q.y0 - 3 || y > q.y1 + 3) return null;
+        var o = wfNear(q.rows, addDays(q.an, Math.round(y / q.sc)), 4); if (!o) return null;
+        var hp = wfParts(o); return { o: o, p: hp.p, v: S.wfEq ? wfMean(hp.p) : hp.total, m: q.sig ? wfMatch(hp.p, q.sig) : null };
+      });
+      if (q.c !== NOWC && q.sig) { var lo = wfNear(q.rows, q.c.low, 4); q.lowM = lo ? wfMatch(wfParts(lo).p, q.sig) : null; }
+    });
+    return { a: a, aNow: aNow, yToday: yToday, eY: eY, ys: ys, cyc: cyc };
+  }
+  function renderWaterfall() {
+    var box = $("wf-sc"); if (!box) return;
+    var D = wfData();
+    if (!D) { box.innerHTML = '<p class="sub" style="padding:16px 0">' + (S.hist ? (S.hcmp.a === "v60" ? "No close at Value 60 yet in this bear market to line the cycles up by." : "Nothing to line up by yet.") : "Loading the past cycles…") + "</p>"; S.wfgeo = null; return; }
+    var cw = $("wf").clientWidth || 800, N = D.cyc.length, wide = cw >= 700;
+    var ml = 58, mt = 50, gap = 10, trW = wide ? 120 : 92, sgH = 12;
+    var pw = Math.max(wide ? 110 : 128, Math.floor((cw - ml - 2 * trW - gap * (N + 1) - 2) / N));
+    var nR = D.ys.length, rh = Math.max(3, Math.min(8, Math.floor(540 / nR))), ih = nR * rh, sgY = mt + ih + 8, H = sgY + sgH + 6;
+    var W = ml + N * (pw + gap) + trW + gap + trW + 2;
+    var ws = IND.map(function (d) { return S.wfEq ? 1 : d.w; }), wsum = ws.reduce(function (x, y) { return x + y; }, 0), cum = [0];
+    ws.forEach(function (w, k) { cum.push(cum[k] + w); });
+    var pal = []; for (var v = 0; v <= 100; v++) pal.push(smoothCol(v));
+    function PC(s) { return pal[Math.round(Math.max(0, Math.min(100, s)))]; }
+    function YD(y) { return mt + (y - D.ys[0]) / 7 * rh + rh / 2; }
+    function PX(i) { return ml + i * (pw + gap); }
+    var tx0 = PX(N), mx0 = tx0 + trW + gap, xr = mx0 + trW, yEnd = D.ys[D.ys.length - 1];
+    function inY(y) { return y != null && y >= D.ys[0] && y <= yEnd; }
+    var lab = { top: "top", low: "low", halv: "halving", v60: "first 60", exp: "top" }[D.a];
+    var g = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Value waterfall: each cycle\'s 16 signals week by week, with the value score and the bottom match on the right">';
+    // labels on the left: the anchor, today and your expected low first, then day counts where there is room
+    var marks = [];
+    if (inY(0)) marks.push({ y: YD(0), t: lab, st: "fill:var(--ink)" });
+    marks.push({ y: YD(D.yToday), t: "today", st: "fill:var(--accent);font-weight:600" });
+    if (inY(D.eY)) marks.push({ y: YD(D.eY), t: "your low", st: "fill:var(--ink);font-weight:600" });
+    marks.sort(function (a, b) { return a.y - b.y; });
+    for (var mi = 1; mi < marks.length; mi++) if (marks[mi].y - marks[mi - 1].y < 11) marks[mi].y = marks[mi - 1].y + 11;
+    var step = [28, 56, 91, 182, 364].filter(function (s) { return s / 7 * rh >= 18; })[0] || 364;
+    for (var yl = Math.ceil(D.ys[0] / step) * step; yl <= yEnd; yl += step) {
+      var yp = YD(yl); if (marks.some(function (m) { return Math.abs(m.y - yp) < 12; })) continue;
+      g += '<text x="' + (ml - 6) + '" y="' + yp.toFixed(1) + '" text-anchor="end" dominant-baseline="middle" style="font-size:10.5px">' + (yl > 0 ? "+" : yl < 0 ? "−" : "") + Math.abs(yl) + "</text>";
+    }
+    marks.forEach(function (m) { g += '<text x="' + (ml - 6) + '" y="' + m.y.toFixed(1) + '" text-anchor="end" dominant-baseline="middle" style="font-size:10px;' + m.st + '">' + m.t + "</text>"; });
+    g += '<text x="' + (ml - 6) + '" y="15" text-anchor="end" style="font-size:10px">days</text>';
+    g += '<text x="' + (ml - 6) + '" y="' + (sgY + sgH / 2).toFixed(1) + '" text-anchor="end" dominant-baseline="middle" style="font-size:9.5px">signature</text>';
+    // one panel per cycle
+    D.cyc.forEach(function (q, i) {
+      var x0 = PX(i), c = q.c, col = CYC_COL[c.id];
+      function CX(k) { return x0 + pw * cum[k] / wsum; }
+      g += '<text x="' + x0 + '" y="15" style="font-size:12px;font-weight:600;fill:var(--ink)">' + esc(c === NOWC ? "Now" : c.name) + "</text>";
+      if (c !== NOWC && pw >= 150) g += '<text x="' + (x0 + pw) + '" y="15" text-anchor="end" style="font-size:10.5px">low ' + (pw >= 220 ? fd(c.low) : MON[+c.low.slice(5, 7) - 1]) + " ’" + c.low.slice(2, 4) + (q.sc !== 1 ? " · ×" + q.sc.toFixed(2) : "") + "</text>";
+      g += '<line x1="' + x0 + '" x2="' + (x0 + pw) + '" y1="24" y2="24" stroke="' + col + '" stroke-width="3"' + (CYC_DASH[c.id] ? ' stroke-dasharray="' + CYC_DASH[c.id] + '"' : "") + "/>";
+      // signal-type bars over the columns
+      IND.forEach(function (d, k) { var xa = CX(k), xb = CX(k + 1); g += '<rect x="' + (xa + 0.4).toFixed(1) + '" y="' + (mt - 12) + '" width="' + Math.max(1, xb - xa - 1.2).toFixed(1) + '" height="6" rx="1" fill="' + WF_GCOL[WF_GRP[d.k] ? WF_GRP[d.k].k : "stress"] + '"/>'; });
+      g += '<rect x="' + x0 + '" y="' + mt + '" width="' + pw + '" height="' + ih + '" fill="var(--surf2)"/><rect x="' + x0 + '" y="' + sgY + '" width="' + pw + '" height="' + sgH + '" fill="var(--surf2)"/>';
+      var r = '<g shape-rendering="crispEdges">';
+      q.cells.forEach(function (cell, ri) {
+        if (!cell) return;
+        var yy = mt + ri * rh;
+        IND.forEach(function (d, k) { var sv = cell.p[d.k]; if (sv == null) return; var xa = CX(k), xb = CX(k + 1); r += '<rect x="' + xa.toFixed(1) + '" y="' + yy + '" width="' + (xb - xa + 0.4).toFixed(1) + '" height="' + rh + '" fill="' + PC(sv) + '"/>'; });
+      });
+      // the bottom signature this panel is matched against
+      if (q.sig) IND.forEach(function (d, k) { var sv = q.sig[d.k]; if (sv == null) return; var xa = CX(k), xb = CX(k + 1); r += '<rect x="' + xa.toFixed(1) + '" y="' + sgY + '" width="' + (xb - xa + 0.4).toFixed(1) + '" height="' + sgH + '" fill="' + PC(sv) + '"/>'; });
+      g += r + "</g>";
+      // thin gaps between columns so the signals read as bins
+      for (var k = 1; k < IND.length; k++) { var xs = CX(k).toFixed(1); g += '<line x1="' + xs + '" x2="' + xs + '" y1="' + mt + '" y2="' + (sgY + sgH) + '" stroke="var(--surf)" stroke-width="1"/>'; }
+      if (c !== NOWC) { var yLow = Math.round(daysBetween(q.an, c.low) * q.sc); if (inY(yLow)) g += '<line x1="' + (x0 - 3) + '" x2="' + (x0 + pw + 3) + '" y1="' + YD(yLow).toFixed(1) + '" y2="' + YD(yLow).toFixed(1) + '" stroke="' + col + '" stroke-width="2.5"/>'; }
+      else if (D.yToday < yEnd - 21 && pw > 100) g += '<text x="' + (x0 + pw / 2) + '" y="' + (YD(D.yToday) + 18).toFixed(1) + '" text-anchor="middle" style="font-size:10.5px">' + (pw > 200 ? "Past cycles: what came next" : "What came next") + "</text>";
+    });
+    // the two strips: value score and bottom match; Now as profile bars, past cycles as lines
+    function strip(x0, title, get, sx, grid, bandZ, barFill) {
+      var s = '<text x="' + x0 + '" y="15" style="font-size:12px;font-weight:600;fill:var(--ink)">' + title + "</text>";
+      bandZ.forEach(function (z) { s += '<rect x="' + sx(z[0]).toFixed(1) + '" y="' + mt + '" width="' + (sx(z[1]) - sx(z[0])).toFixed(1) + '" height="' + ih + '" fill="var(--b' + z[2] + ')" opacity="' + z[3] + '"/>'; });
+      grid.forEach(function (t) { s += '<line x1="' + sx(t).toFixed(1) + '" x2="' + sx(t).toFixed(1) + '" y1="' + mt + '" y2="' + (mt + ih) + '" stroke="var(--line)"/><text x="' + sx(t).toFixed(1) + '" y="' + (mt - 18) + '" text-anchor="middle" style="font-size:10px">' + t + "</text>"; });
+      var bars = "";
+      D.cyc.forEach(function (q) {
+        if (q.c !== NOWC) return;
+        q.cells.forEach(function (cell, ri) { var vv = cell ? get(cell) : null; if (vv == null) return; bars += '<rect x="' + x0 + '" y="' + (mt + ri * rh) + '" width="' + Math.max(0.5, sx(vv) - x0).toFixed(1) + '" height="' + (rh > 4 ? rh - 1 : rh) + '" fill="' + barFill(vv) + '"/>'; });
+      });
+      s += '<g shape-rendering="crispEdges" opacity=".85">' + bars + "</g>";
+      D.cyc.forEach(function (q) {
+        var c = q.c; if (c === NOWC) return;
+        var segs = [], cur = null;
+        q.cells.forEach(function (cell, ri) { var vv = cell ? get(cell) : null; if (vv == null) { cur = null; return; } if (!cur) { cur = []; segs.push(cur); } cur.push(sx(vv).toFixed(1) + "," + (mt + ri * rh + rh / 2).toFixed(1)); });
+        segs.forEach(function (sg) { if (sg.length > 1) s += '<polyline fill="none" stroke="' + CYC_COL[c.id] + '" stroke-width="' + (c.id === "c14" ? 1.6 : 1.9) + '"' + (CYC_DASH[c.id] ? ' stroke-dasharray="' + CYC_DASH[c.id] + '"' : "") + ' stroke-linejoin="round" stroke-linecap="round" points="' + sg.join(" ") + '"/>'; });
+        var yLow = Math.round(daysBetween(q.an, c.low) * q.sc), li = Math.round((yLow - D.ys[0]) / 7), lc = q.cells[li], lv = lc ? get(lc) : null;
+        if (lv != null) s += '<circle cx="' + sx(lv).toFixed(1) + '" cy="' + YD(yLow).toFixed(1) + '" r="3.5" fill="var(--surf)" stroke="' + CYC_COL[c.id] + '" stroke-width="2"/>';
+      });
+      return s;
+    }
+    function SX(s) { return tx0 + Math.max(0, Math.min(100, s)) / 100 * trW; }
+    function MX(s) { return mx0 + Math.max(0, Math.min(1, (s - 30) / 70)) * trW; }
+    g += strip(tx0, S.wfEq ? "Average" : "Value", function (cell) { return cell.v; }, SX, [0, 60, 90], [[60, 75, 3, .10], [75, 90, 4, .12], [90, 100, 5, .16]], PC);
+    g += strip(mx0, trW >= 110 ? "Bottom match" : "Match", function (cell) { return cell.m; }, MX, [50, 75, 90], [], function () { return "var(--accent)"; });
+    // the anchor, your expected low and today, across every panel and both strips
+    if (inY(0)) g += '<line x1="' + (ml - 4) + '" x2="' + xr + '" y1="' + YD(0).toFixed(1) + '" y2="' + YD(0).toFixed(1) + '" stroke="var(--ink)" stroke-dasharray="4 3" opacity=".7"/>';
+    if (inY(D.eY)) g += '<line x1="' + (ml - 4) + '" x2="' + xr + '" y1="' + YD(D.eY).toFixed(1) + '" y2="' + YD(D.eY).toFixed(1) + '" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="8 4"/>';
+    g += '<line x1="' + (ml - 4) + '" x2="' + xr + '" y1="' + YD(D.yToday).toFixed(1) + '" y2="' + YD(D.yToday).toFixed(1) + '" stroke="var(--accent)" stroke-width="2"/>';
+    g += '<rect id="wf-hl" x="' + ml + '" y="0" width="' + (xr - ml) + '" height="' + rh + '" fill="none" stroke="var(--ink)" stroke-width="1.25" style="display:none"/></svg>';
+    box.innerHTML = g;
+    S.wfgeo = { D: D, ml: ml, mt: mt, rh: rh, pw: pw, gap: gap, tx0: tx0, mx0: mx0, trW: trW, N: N, cum: cum, wsum: wsum, W: W, sgY: sgY, sgH: sgH };
+    // the key under the chart
+    var key = $("wf-key"); if (!key) return;
+    var nq = D.cyc.filter(function (q) { return q.c === NOWC; })[0], ri = Math.round((D.yToday - D.ys[0]) / 7), nowM = nq && nq.cells[ri] ? nq.cells[ri].m : null;
+    var pastQ = D.cyc.filter(function (q) { return q.c !== NOWC; }), eDate = S.elow ? fdy(addDays(NOWC.top, S.elow)) : "";
+    var txt = "Columns, left to right" + (S.wfEq ? " (all the same width)" : " (width = weight)") + ": " + IND.map(function (d) { return d.name + " " + d.w; }).join(" · ") +
+      ". Colour is each signal's 0–100 score: blue reads like past cycle lows, red is not cheap, grey is no data. " +
+      (D.a === "exp" ? "Past cycles are stretched (" + pastQ.map(function (q) { return q.c.name + " ×" + q.sc.toFixed(2); }).join(", ") + ") so their top and low land on this cycle's top and your expected low, day " + S.elow + " (" + eDate + "). Your scenario, saved on this device only: not a forecast. "
+        : "Rows are weeks from each cycle's top, lined up by the " + HCMP_A[D.a] + " (" + fdy(D.aNow) + (D.a === "low" ? ", the low so far" : "") + "). " + (S.elow ? "The dashed line is your expected low, day " + S.elow + " (" + eDate + "): your scenario, saved on this device only. " : "")) +
+      "The orange line is today. A coloured line marks each past cycle's low. " +
+      "Signature row: the bottom signature each panel is matched against, the average pattern within 4 weeks of the other cycles' lows (all past lows for Now). " +
+      "Bottom match: how close each week's signals are to it (100 = the same)" + (pastQ.some(function (q) { return q.lowM != null; }) ? ". At their own lows: " + pastQ.filter(function (q) { return q.lowM != null; }).map(function (q) { return q.c.name + " " + Math.round(q.lowM) + "%"; }).join(", ") : "") + (nowM != null ? ". Now: " + Math.round(nowM) + "%" : "") +
+      ". Now is drawn as bars, past cycles as lines. Weekly readings. Only three past cycles, and they overlap: a guide, not a forecast.";
+    key.innerHTML = '<span class="wf-gk">' + SIG_GRP.map(function (gp) { return '<span><i style="background:' + WF_GCOL[gp.k] + '"></i>' + esc(gp.name) + "</span>"; }).join("") + "</span>" + esc(txt);
+  }
+  function wfPointer(e) {
+    var G = S.wfgeo, tip = $("wf-tip"); if (!G) return;
+    var svg = $("wf-sc").querySelector("svg"); if (!svg) return;
+    var r = svg.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, D = G.D, hl = document.getElementById("wf-hl");
+    var onSig = y >= G.sgY - 2 && y <= G.sgY + G.sgH + 2, ri = Math.floor((y - G.mt) / G.rh);
+    if (!onSig && (ri < 0 || ri >= D.ys.length) || x < G.ml - 50 || x > G.W) { wfHide(); return; }
+    var pi = Math.floor((x - G.ml) / (G.pw + G.gap)), inPanel = x >= G.ml && pi >= 0 && pi < G.N && (x - G.ml) - pi * (G.pw + G.gap) <= G.pw, h = "";
+    function colAt() { var fx = ((x - G.ml) - pi * (G.pw + G.gap)) / G.pw * G.wsum, k = 0; while (k < IND.length - 1 && G.cum[k + 1] <= fx) k++; return IND[k]; }
+    function grpOf(d) { return WF_GRP[d.k] ? WF_GRP[d.k].name.toLowerCase() : ""; }
+    if (onSig) {
+      if (hl) hl.style.display = "none";
+      if (!inPanel) { wfHide(); return; }
+      var qs2 = D.cyc[pi], d2 = colAt(), sv2 = qs2.sig ? qs2.sig[d2.k] : null;
+      h = '<span class="muted">Bottom signature for ' + esc(qs2.c === NOWC ? "Now" : qs2.c.name) + "</span><span>" + (qs2.c === NOWC ? "Average of all past lows shown" : "Average of the other cycles' lows") + "</span>" +
+        '<span><i class="cyc-k" style="background:' + (sv2 == null ? "var(--surf2)" : smoothCol(sv2)) + '"></i>' + esc(d2.name) + ' <b class="mono">' + (sv2 == null ? "—" : Math.round(sv2)) + "</b></span>";
+    } else {
+      if (hl) { hl.setAttribute("y", G.mt + ri * G.rh); hl.style.display = ""; }
+      var yd = D.ys[ri], anc = HCMP_A[D.a];
+      h = '<span class="muted">' + (yd === 0 ? "Day of the " + anc : Math.abs(yd) + " days " + (yd > 0 ? "after" : "before") + " the " + anc) + (D.a === "exp" ? " (past cycles stretched)" : "") + "</span>";
+      if (inPanel) {
+        var q = D.cyc[pi], cell = q.cells[ri], c = q.c, ind = colAt();
+        h += '<span><i class="cyc-k" style="background:' + CYC_COL[c.id] + '"></i><b>' + esc(c === NOWC ? "Now" : c.name) + "</b> · " + (cell ? fdy(cell.o.d) : fdy(addDays(q.an, Math.round(yd / q.sc)))) + "</span>";
+        if (!cell) h += '<span class="muted">' + (c === NOWC && yd > D.yToday ? "After today" : "No reading") + "</span>";
+        else {
+          var sv = cell.p[ind.k], rd = ind.read(rowRaw(cell.o));
+          h += '<span><i class="cyc-k" style="background:' + (sv == null ? "var(--surf2)" : smoothCol(sv)) + '"></i>' + esc(ind.name) + ": " + esc(rd || "—") + ' → <b class="mono">' + (sv == null ? "—" : Math.round(sv)) + "</b></span>" +
+            '<span class="hc-x muted">weight ' + ind.w + " · " + esc(grpOf(ind)) + "</span>";
+          h += "<span>" + (S.wfEq ? "Average of the 16" : "Value score") + ' <b class="mono">' + (cell.v == null ? "—" : Math.round(cell.v)) + "</b>" + (cell.v == null ? "" : " · " + bandName(cell.v)) + (cell.o.p ? ' · <span class="mono">' + usd(cell.o.p) + "</span>" : "") + "</span>";
+          if (cell.m != null) h += '<span>Bottom match <b class="mono">' + Math.round(cell.m) + "%</b></span>";
+          if (c !== NOWC && cell.o.p) h += '<span class="hc-x muted">−' + Math.abs((cell.o.p / c.topP - 1) * 100).toFixed(0) + "% from its top · " + (cell.o.d < c.low ? "low " + Math.max(1, Math.round(daysBetween(cell.o.d, c.low) / 7)) + " wk later, " + Math.abs((c.lowP / cell.o.p - 1) * 100).toFixed(0) + "% lower" : Math.round(daysBetween(c.low, cell.o.d) / 7) + " wk after its low") + "</span>";
+        }
+      } else {
+        D.cyc.forEach(function (q) {
+          var cell = q.cells[ri], c = q.c;
+          h += '<span><i class="cyc-k" style="background:' + CYC_COL[c.id] + '"></i>' + esc(c === NOWC ? "Now" : c.name) + ' <b class="mono">' + (cell && cell.v != null ? Math.round(cell.v) : "—") + "</b>" + (cell && cell.m != null ? ' · match <b class="mono">' + Math.round(cell.m) + "%</b>" : "") + (cell ? ' <span class="muted">' + fdy(cell.o.d) + "</span>" : "") + "</span>";
+        });
+      }
+    }
+    tip.innerHTML = h; tip.style.display = "flex";
+    var wr = $("wf").getBoundingClientRect(), px = e.clientX - wr.left, tw = tip.offsetWidth, th = tip.offsetHeight, left = px + 14, top = e.clientY - wr.top + 16;
+    if (left + tw > wr.width) left = px - tw - 14;
+    if (top + th > wr.height) top = Math.max(0, e.clientY - wr.top - th - 12);
+    tip.style.left = Math.max(0, left) + "px"; tip.style.top = Math.max(0, top) + "px";
+  }
+  function wfHide() { var t = $("wf-tip"); if (t) t.style.display = "none"; var hl = document.getElementById("wf-hl"); if (hl) hl.style.display = "none"; }
+  (function () {
+    var sc = $("wf-sc"); if (!sc) return;
+    sc.addEventListener("pointermove", wfPointer);
+    sc.addEventListener("pointerdown", wfPointer);
+    sc.addEventListener("pointerleave", wfHide);
+    sc.addEventListener("scroll", wfHide, { passive: true });
+    $("hv").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; S.hview = b.getAttribute("data-v") === "wf" ? "wf" : "line"; sset("bbm.hview", S.hview); S.hzoom = null; syncHc(); renderHistory(); });
+    $("wf-eq").addEventListener("click", function () { S.wfEq = !S.wfEq; sset("bbm.wfeq", S.wfEq ? "1" : "0"); syncHc(); renderHistory(); });
+    // your expected low: days from this cycle's top; setting it lines past cycles up by it (stretched)
+    $("hc-exp").addEventListener("change", function () {
+      var raw = this.value.trim(), v = Math.round(+raw), was = S.elow;
+      if (!raw) S.elow = null; else if (v >= 200 && v <= 1500) S.elow = v; else { this.value = S.elow || ""; return; }
+      if (S.elow) { sset("bbm.elow", String(S.elow)); if (!was) S.hcmp.a = "exp"; }
+      else { try { localStorage.removeItem("bbm.elow"); } catch (er) {} if (S.hcmp.a === "exp") S.hcmp.a = "top"; }
+      sset("bbm.hcmp", JSON.stringify(S.hcmp)); S.hzoom = null; syncHc(); renderHistory();
+    });
     syncHc();
   })();
   function applyLv() {
@@ -3027,7 +3273,7 @@
     }
     function setOn(on) {
       AI.on = on; sset("bbm.ai", on ? "1" : "0");
-      btn.hidden = !on; document.body.classList.toggle("ai-on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false"); document.body.classList.toggle("ai-on", on);
       if (on) addAsk(); else { Array.prototype.forEach.call(document.querySelectorAll(".ai-ask"), function (b) { b.remove(); }); close(); }
     }
     // ----- the panel -----
@@ -3045,7 +3291,7 @@
       setTimeout(function () { ta.focus(); }, 30);
     }
     function close() { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); document.body.classList.remove("ai-open"); }
-    btn.addEventListener("click", function () { if (panel.hidden) open(); else close(); });
+    btn.addEventListener("click", function () { if (!AI.on) { setOn(true); open(); } else setOn(false); });
     $("ai-x").addEventListener("click", function () { close(); btn.focus(); });
     panel.addEventListener("keydown", function (e) { if (e.key === "Escape") { close(); btn.focus(); } });
     sel.addEventListener("change", function () { AI.sec = sel.value; ta.placeholder = "Ask about " + (AI.sec === "page" ? "the page" : sel.options[sel.selectedIndex].text); });
@@ -3118,12 +3364,23 @@
         var a = S.hcmp.a, an = hcAnchor(NOWC, a);
         out.push("Past cycles are lined up by the " + HCMP_A[a] + " (this cycle: " + an + "). For each: the past date that lines up with today, its score then and 1, 3, 6 and 12 months later, and where its low came.");
         C.forEach(function (Ln) {
-          var s = function (n) { return r0(hcAt(Ln.pts, addDays(today, n))); }, q = hcNear(Ln.pts, today), od = addDays(today, -Ln.off), c = Ln.c;
+          var s = function (n) { return r0(hcAt(Ln.pts, addDays(today, n), Ln.tol)); }, q = hcNear(Ln.pts, today, 8 * Math.max(1, Ln.sc)), od = Ln.toPast(today), c = Ln.c;
           out.push(c.name + ": lines up with " + od + "; score " + s(0) + ", +1 month " + s(30) + ", +3 months " + s(91) + ", +6 months " + s(182) + ", +12 months " + s(365) + "." +
             (q && q.p ? " Price then $" + r0(q.p) + " (" + r0((q.p / c.topP - 1) * 100) + "% from its top)." : "") +
             " Its low: " + c.low + " at $" + r0(c.lowP) + ", " + (od < c.low ? daysBetween(od, c.low) + " days after the lined-up date" : daysBetween(c.low, od) + " days before the lined-up date") + ".");
         });
       } else out.push("Past cycles are not shown on the chart right now.");
+      if (S.hview === "wf") {
+        var WD = wfData();
+        if (WD) {
+          var ri = Math.round((WD.yToday - WD.ys[0]) / 7);
+          out.push("The waterfall view is on: one panel per cycle; columns are the 16 signals (0-100 scores" + (S.wfEq ? ", equal widths" : ", width = weight") + "); rows are weeks from each cycle's top, lined up by the " + HCMP_A[WD.a] + (WD.a === "exp" ? ", with past cycles stretched so their lows land on the reader's expected low" : "") + ". Bottom match = 100 minus the weighted average gap between a week's 16 signal scores and the bottom signature (the average pattern within 4 weeks of the other cycles' lows; all past lows for Now). Signal scores and bottom match on the row that lines up with today:");
+          WD.cyc.forEach(function (q) { var cell = q.cells[ri]; if (!cell) return; out.push((q.c === NOWC ? "Now" : q.c.name) + " (" + cell.o.d + "): " + IND.map(function (d) { return d.name + " " + r0(cell.p[d.k]); }).join(", ") + "; " + (S.wfEq ? "average " : "value ") + r0(cell.v) + "; bottom match " + r0(cell.m) + "%" + (q.lowM != null ? "; its bottom match at its own low was " + r0(q.lowM) + "%" : "") + "."); });
+          var nq = WD.cyc.filter(function (q) { return q.c === NOWC; })[0];
+          if (nq && nq.sig) out.push("Bottom signature (average of past lows): " + IND.map(function (d) { return d.name + " " + r0(nq.sig[d.k]); }).join(", ") + ".");
+        }
+      }
+      if (S.elow) out.push("The reader has set an expected low for this cycle at day " + S.elow + " after the top (" + addDays(NOWC.top, S.elow) + "). It is their own scenario, not a forecast. Past tops to lows took " + CYCLES.slice(0, 3).map(function (c) { return c.name + " " + daysBetween(c.top, c.low) + " days"; }).join(", ") + ".");
       return out.join("\n");
     }
     function sigBrief() {

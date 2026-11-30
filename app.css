@@ -701,3 +701,24 @@ body.arrange .ai-ask, body.kiosk .ai-ask, body.kiosk .ai-p { display: none; }
 .ai-in .btn.stop { border-color: var(--down); }
 .ai-foot { margin: 0; padding: 0 14px 12px; font-size: 11.5px; color: var(--muted); }
 @media (max-width: 560px) { .ai-p { top: auto; height: 88vh; width: 100vw; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; } }
+
+/* v12: value waterfall */
+#ranges[hidden], #hlay[hidden], #hlbox[hidden], #hist[hidden], .hc-l[hidden], #wf-eq[hidden] { display: none; }
+.wf { position: relative; }
+.wf[hidden] { display: none; }
+.wf-sc { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; user-select: none; -webkit-user-select: none; }
+@media (pointer: fine) { .wf-sc { cursor: crosshair; } }
+.wf-sc svg { display: block; }
+.wf-sc svg text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+.wf-tip { position: absolute; display: none; flex-direction: column; gap: 3px; z-index: 3; pointer-events: none; padding: 8px 12px; border-radius: var(--rs); background: var(--surf2); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13px; white-space: nowrap; }
+.wf-tip .cyc-k { display: inline-block; width: 12px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.wf-tip .hc-x { font-size: 11.5px; padding-left: 18px; }
+@media (max-width: 560px) { .wf-tip { white-space: normal; max-width: 86vw; } }
+.wf-key { margin: 0; font-size: 12px; }
+.wf-gk { display: inline-flex; flex-wrap: wrap; gap: 4px 14px; margin-right: 10px; vertical-align: middle; }
+.wf-gk > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ink); }
+.wf-gk i { display: inline-block; width: 16px; height: 6px; border-radius: 1px; }
+.hc-exp-in { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.hc-exp-in input { width: 6.6em; height: 32px; padding: 0 8px; border-radius: var(--rs); border: 1px solid var(--line); background: var(--surf); color: var(--ink); font-family: var(--mono); font-size: 13px; }
+#hc-a button:disabled { opacity: .4; cursor: not-allowed; }
+#ai-b[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

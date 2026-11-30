@@ -2640,7 +2640,8 @@
     S.wfgeo = { D: D, ml: ml, mt: mt, rh: rh, pw: pw, gap: gap, tx0: tx0, mx0: mx0, trW: trW, N: N, cum: cum, wsum: wsum, W: W, sgY: sgY, sgH: sgH };
     // the key under the chart
     var key = $("wf-key"); if (!key) return;
-    var nq = D.cyc.filter(function (q) { return q.c === NOWC; })[0], ri = Math.round((D.yToday - D.ys[0]) / 7), nowM = nq && nq.cells[ri] ? nq.cells[ri].m : null;
+    var nq = D.cyc.filter(function (q) { return q.c === NOWC; })[0], nowC = null;
+    if (nq) for (var k2 = Math.min(nq.cells.length - 1, Math.round((D.yToday - D.ys[0]) / 7)); k2 >= 0 && !nowC; k2--) if (nq.cells[k2] && nq.cells[k2].m != null) nowC = nq.cells[k2];
     var pastQ = D.cyc.filter(function (q) { return q.c !== NOWC; }), eDate = S.elow ? fdy(addDays(NOWC.top, S.elow)) : "";
     var txt = "Columns, left to right" + (S.wfEq ? " (all the same width)" : " (width = weight)") + ": " + IND.map(function (d) { return d.name + " " + d.w; }).join(" · ") +
       ". Colour is each signal's 0–100 score: blue reads like past cycle lows, red is not cheap, grey is no data. " +
@@ -2648,7 +2649,7 @@
         : "Rows are weeks from each cycle's top, lined up by the " + HCMP_A[D.a] + " (" + fdy(D.aNow) + (D.a === "low" ? ", the low so far" : "") + "). " + (S.elow ? "The dashed line is your expected low, day " + S.elow + " (" + eDate + "): your scenario, saved on this device only. " : "")) +
       "The orange line is today. A coloured line marks each past cycle's low. " +
       "Signature row: the bottom signature each panel is matched against, the average pattern within 4 weeks of the other cycles' lows (all past lows for Now). " +
-      "Bottom match: how close each week's signals are to it (100 = the same)" + (pastQ.some(function (q) { return q.lowM != null; }) ? ". At their own lows: " + pastQ.filter(function (q) { return q.lowM != null; }).map(function (q) { return q.c.name + " " + Math.round(q.lowM) + "%"; }).join(", ") : "") + (nowM != null ? ". Now: " + Math.round(nowM) + "%" : "") +
+      "Bottom match: how close each week's signals are to it (100 = the same)" + (pastQ.some(function (q) { return q.lowM != null; }) ? ". At their own lows: " + pastQ.filter(function (q) { return q.lowM != null; }).map(function (q) { return q.c.name + " " + Math.round(q.lowM) + "%"; }).join(", ") : "") + (nowC ? ". Now (week to " + fd(nowC.o.d) + "): " + Math.round(nowC.m) + "%" : "") +
       ". Now is drawn as bars, past cycles as lines. Weekly readings. Only three past cycles, and they overlap: a guide, not a forecast.";
     key.innerHTML = '<span class="wf-gk">' + SIG_GRP.map(function (gp) { return '<span><i style="background:' + WF_GCOL[gp.k] + '"></i>' + esc(gp.name) + "</span>"; }).join("") + "</span>" + esc(txt);
   }
@@ -3375,7 +3376,7 @@
         if (WD) {
           var ri = Math.round((WD.yToday - WD.ys[0]) / 7);
           out.push("The waterfall view is on: one panel per cycle; columns are the 16 signals (0-100 scores" + (S.wfEq ? ", equal widths" : ", width = weight") + "); rows are weeks from each cycle's top, lined up by the " + HCMP_A[WD.a] + (WD.a === "exp" ? ", with past cycles stretched so their lows land on the reader's expected low" : "") + ". Bottom match = 100 minus the weighted average gap between a week's 16 signal scores and the bottom signature (the average pattern within 4 weeks of the other cycles' lows; all past lows for Now). Signal scores and bottom match on the row that lines up with today:");
-          WD.cyc.forEach(function (q) { var cell = q.cells[ri]; if (!cell) return; out.push((q.c === NOWC ? "Now" : q.c.name) + " (" + cell.o.d + "): " + IND.map(function (d) { return d.name + " " + r0(cell.p[d.k]); }).join(", ") + "; " + (S.wfEq ? "average " : "value ") + r0(cell.v) + "; bottom match " + r0(cell.m) + "%" + (q.lowM != null ? "; its bottom match at its own low was " + r0(q.lowM) + "%" : "") + "."); });
+          WD.cyc.forEach(function (q) { var cell = q.cells[ri]; if (!cell && q.c === NOWC) for (var k3 = ri; k3 >= 0 && !cell; k3--) cell = q.cells[k3]; if (!cell) return; out.push((q.c === NOWC ? "Now" : q.c.name) + " (" + cell.o.d + "): " + IND.map(function (d) { return d.name + " " + r0(cell.p[d.k]); }).join(", ") + "; " + (S.wfEq ? "average " : "value ") + r0(cell.v) + "; bottom match " + r0(cell.m) + "%" + (q.lowM != null ? "; its bottom match at its own low was " + r0(q.lowM) + "%" : "") + "."); });
           var nq = WD.cyc.filter(function (q) { return q.c === NOWC; })[0];
           if (nq && nq.sig) out.push("Bottom signature (average of past lows): " + IND.map(function (d) { return d.name + " " + r0(nq.sig[d.k]); }).join(", ") + ".");
         }

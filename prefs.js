@@ -7,7 +7,7 @@
 
   // ----- setup link: #setup=<base64url JSON> copies someone's layout, colours and settings into this browser -----
   var SETUP_KEYS = { l: "bbm.layout", o: "bbm.order", p: "bbm.pal", c: "bbm.cw", s: "bbm.skin", v: "bbm.levels", b: "bbm.cb", w: "bbm.since", k: "bbm.cards",
-    t: "bbm.themes", y: "bbm.cycv", m: "bbm.cycm", a: "bbm.c14", h: "bbm.hlay", r: "bbm.hrange", n: "bbm.sign", g: "bbm.sigsort", x: "bbm.hcmp" };
+    t: "bbm.themes", y: "bbm.cycv", m: "bbm.cycm", a: "bbm.c14", h: "bbm.hlay", r: "bbm.hrange", n: "bbm.sign", g: "bbm.sigsort", x: "bbm.hcmp", q: "bbm.hview", e: "bbm.wfeq", z: "bbm.elow" };
   function b64e(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
   function b64d(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return decodeURIComponent(escape(atob(s))); }
   function setupLink() {
